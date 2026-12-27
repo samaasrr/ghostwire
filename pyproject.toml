@@ -1,0 +1,41 @@
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ghostwire"
+version = "0.1.0"
+description = "Desktop network intelligence and intrusion detection workstation"
+readme = "README.md"
+requires-python = ">=3.11"
+
+dependencies = [
+    "PySide6>=6.7,<7",
+    "scapy>=2.5,<3",
+    "pyqtgraph>=0.13,<1"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-qt>=4.4",
+    "ruff>=0.9"
+]
+
+[project.scripts]
+ghostwire = "ghostwire.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["ghostwire*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyside6"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

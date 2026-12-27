@@ -1,0 +1,43 @@
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Development
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.vscode/
+.idea/
+
+# Build artifacts
+build/
+dist/
+
+# Credentials and configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Sensitive network data
+*.pcap
+*.pcapng
+*.cap
+*.db
+*.sqlite
+*.sqlite3
+*.log
+captures/
+logs/
+data/
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
