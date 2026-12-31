@@ -1,5 +1,7 @@
 """Primary Ghostwire desktop workstation."""
 
+import logging
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QFont, QKeySequence
 from PySide6.QtWidgets import (
@@ -22,6 +24,14 @@ from PySide6.QtWidgets import (
 )
 
 from ghostwire.config import APP_NAME, APP_VERSION
+from ghostwire.core.interfaces import (
+    InterfaceDiscoveryError,
+    NetworkInterface,
+    discover_interfaces,
+    get_default_interface,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class MainWindow(QMainWindow):
@@ -41,6 +51,8 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
 
+        self.interfaces: list[NetworkInterface] = []
+
         self.setWindowTitle(f"{APP_NAME} — Network Analysis Workstation")
         self.resize(1440, 900)
         self.setMinimumSize(960, 640)
@@ -50,6 +62,8 @@ class MainWindow(QMainWindow):
         self._create_toolbar()
         self._create_workspace()
         self._create_status_bar()
+
+        self.refresh_interfaces()
 
     def _create_actions(self) -> None:
         """Initialize application commands."""
@@ -64,6 +78,10 @@ class MainWindow(QMainWindow):
 
         self.stop_action = QAction("Stop Capture", self)
         self.stop_action.setEnabled(False)
+
+        self.refresh_action = QAction("Refresh Interfaces", self)
+        self.refresh_action.setToolTip("Rediscover available network interfaces")
+        self.refresh_action.triggered.connect(self.refresh_interfaces)
 
         self.open_action = QAction("Open Capture...", self)
         self.open_action.setShortcut(QKeySequence("Ctrl+O"))
@@ -88,6 +106,8 @@ class MainWindow(QMainWindow):
         capture_menu = self.menuBar().addMenu("&Capture")
         capture_menu.addAction(self.start_action)
         capture_menu.addAction(self.stop_action)
+        capture_menu.addSeparator()
+        capture_menu.addAction(self.refresh_action)
 
         self.view_menu = self.menuBar().addMenu("&View")
 
@@ -109,11 +129,16 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(QLabel(" Interface: "))
 
         self.interface_selector = QComboBox()
-        self.interface_selector.addItem("No interface selected")
         self.interface_selector.setMinimumWidth(190)
+        self.interface_selector.setMaximumWidth(350)
         self.interface_selector.setEnabled(False)
 
+        self.interface_selector.setToolTip("Select the network interface used for packet capture")
+
+        self.interface_selector.currentIndexChanged.connect(self._on_interface_changed)
+
         toolbar.addWidget(self.interface_selector)
+        toolbar.addAction(self.refresh_action)
         toolbar.addSeparator()
 
         toolbar.addAction(self.start_action)
@@ -126,6 +151,113 @@ class MainWindow(QMainWindow):
         self.filter_input.setMinimumWidth(200)
 
         toolbar.addWidget(self.filter_input)
+
+    def refresh_interfaces(self) -> None:
+        """Rediscover interfaces and preserve the current selection."""
+
+        previous_identifier = self.selected_interface_identifier()
+
+        self.interface_selector.blockSignals(True)
+
+        try:
+            self.interface_selector.clear()
+            self.interfaces = []
+
+            self.interfaces = discover_interfaces()
+
+            if not self.interfaces:
+                self.interface_selector.addItem("No interfaces available")
+                self.interface_selector.setEnabled(False)
+                self.statusBar().showMessage("No network interfaces discovered")
+                return
+
+            self.interface_selector.addItem("Select an interface...", None)
+
+            for interface in self.interfaces:
+                self.interface_selector.addItem(
+                    interface.display_name,
+                    interface.identifier,
+                )
+
+                tooltip = (
+                    f"Description: {interface.description}\n"
+                    f"Index: {interface.index}\n"
+                    f"MAC: {interface.mac_address or 'Unknown'}\n"
+                    f"IPv4: {', '.join(interface.ipv4_addresses) or 'None'}\n"
+                    f"IPv6: {', '.join(interface.ipv6_addresses) or 'None'}"
+                )
+
+                self.interface_selector.setItemData(
+                    self.interface_selector.count() - 1,
+                    tooltip,
+                    Qt.ItemDataRole.ToolTipRole,
+                )
+
+            self.interface_selector.setEnabled(True)
+
+            preferred_identifier = previous_identifier or get_default_interface()
+
+            if preferred_identifier:
+                index = self.interface_selector.findData(preferred_identifier)
+
+                if index >= 0:
+                    self.interface_selector.setCurrentIndex(index)
+
+            logger.info(
+                "Interface selector populated with %d adapters",
+                len(self.interfaces),
+            )
+
+        except InterfaceDiscoveryError:
+            self.interface_selector.clear()
+            self.interface_selector.addItem("Interface discovery failed")
+            self.interface_selector.setEnabled(False)
+
+            self.statusBar().showMessage("Interface discovery failed — check capture dependencies")
+
+            logger.exception("Unable to populate interface selector")
+            return
+
+        finally:
+            self.interface_selector.blockSignals(False)
+
+        self._on_interface_changed()
+
+    def selected_interface_identifier(self) -> str | None:
+        """Return the identifier associated with the selected adapter."""
+
+        identifier = self.interface_selector.currentData()
+
+        if isinstance(identifier, str) and identifier:
+            return identifier
+
+        return None
+
+    def selected_interface(self) -> NetworkInterface | None:
+        """Return metadata for the selected network interface."""
+
+        identifier = self.selected_interface_identifier()
+
+        if identifier is None:
+            return None
+
+        return next(
+            (interface for interface in self.interfaces if interface.identifier == identifier),
+            None,
+        )
+
+    def _on_interface_changed(self, index: int = -1) -> None:
+        """Update interface information when the selection changes."""
+
+        interface = self.selected_interface()
+
+        if interface is None:
+            self.statusBar().showMessage("Idle — select a network interface")
+            return
+
+        self.statusBar().showMessage(
+            f"Selected: {interface.display_name} — capture engine unavailable"
+        )
 
     def _create_workspace(self) -> None:
         """Create the navigation and analysis workspace."""
